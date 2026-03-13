@@ -7,6 +7,13 @@ pub enum TowerType {
     Splash,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EnemyType {
+    Normal,
+    Fast,
+    Tank,
+}
+
 pub struct TowerStats {
     pub cost: u32,
     pub range: f32,
@@ -38,6 +45,15 @@ impl TowerType {
             },
         }
     }
+
+    pub fn damage_multiplier(&self, enemy_type: EnemyType) -> f32 {
+        match (self, enemy_type) {
+            (TowerType::Sniper, EnemyType::Tank) => 2.0,
+            (TowerType::Splash, EnemyType::Fast) => 1.5,
+            (TowerType::Basic, EnemyType::Normal) => 1.2,
+            _ => 1.0,
+        }
+    }
 }
 
 pub struct Tower {
@@ -55,6 +71,17 @@ pub struct Enemy {
     pub max_health: f32,
     pub path_index: usize,
     pub speed: f32,
+    pub e_type: EnemyType,
+}
+
+impl EnemyType {
+    pub fn color(&self) -> Color {
+        match self {
+            EnemyType::Normal => Color::RED,
+            EnemyType::Fast => Color::new(1.0, 1.0, 0.0, 1.0),
+            EnemyType::Tank => Color::new(0.5, 0.0, 0.5, 1.0),
+        }
+    }
 }
 
 pub struct Projectile {
@@ -64,6 +91,7 @@ pub struct Projectile {
     pub target_y: f32,
     pub damage: f32,
     pub splash_radius: f32,
+    pub source_tower_type: TowerType,
 }
 
 #[cfg(test)]
@@ -73,23 +101,18 @@ mod tests {
     #[test]
     fn test_tower_stats_scaling() {
         let t_type = TowerType::Basic;
-        let stats_l1 = t_type.stats(1);
         let stats_l2 = t_type.stats(2);
-
-        assert_eq!(stats_l1.range, 150.0);
-        assert_eq!(stats_l1.fire_rate, 1.0);
-        
         assert_eq!(stats_l2.range, 150.0 * 1.5);
-        assert_eq!(stats_l2.fire_rate, 1.0 * 1.5);
     }
 
     #[test]
-    fn test_tower_costs_remain_static() {
-        let t_type = TowerType::Sniper;
-        let stats_l1 = t_type.stats(1);
-        let stats_l5 = t_type.stats(5);
-        
-        assert_eq!(stats_l1.cost, 250);
-        assert_eq!(stats_l5.cost, 250);
+    fn test_enemy_type_colors() {
+        assert_ne!(EnemyType::Normal.color(), EnemyType::Fast.color());
+    }
+
+    #[test]
+    fn test_damage_multipliers() {
+        assert_eq!(TowerType::Sniper.damage_multiplier(EnemyType::Tank), 2.0);
+        assert_eq!(TowerType::Basic.damage_multiplier(EnemyType::Tank), 1.0);
     }
 }

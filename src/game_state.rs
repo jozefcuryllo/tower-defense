@@ -1,8 +1,7 @@
-use ggez::{Context, GameResult, event};
-use ggez::input::mouse::MouseButton;
+use ggez::{Context, GameResult};
 use crate::entities::*;
 use crate::map::*;
-use crate::renderer::GameRenderer;
+use crate::difficulty::Difficulty;
 
 pub struct MainState {
     pub map: GameMap,
@@ -17,23 +16,25 @@ pub struct MainState {
     pub selected_type: TowerType,
     pub cursor_pos: [f32; 2],
     pub is_game_over: bool,
+    pub difficulty: Difficulty,
 }
 
 impl MainState {
-    pub fn new(_ctx: &mut Context) -> GameResult<MainState> {
+    pub fn new(_ctx: &mut Context, difficulty: Difficulty) -> GameResult<MainState> {
         Ok(MainState {
             map: GameMap::new(),
             towers: Vec::new(),
             enemies: Vec::new(),
             projectiles: Vec::new(),
-            gold: 400,
-            health: 20,
+            gold: difficulty.initial_gold(),
+            health: difficulty.initial_health(),
             wave: 0,
             wave_spawn_timer: 0.0,
             enemies_to_spawn: 0,
             selected_type: TowerType::Basic,
             cursor_pos: [0.0, 0.0],
             is_game_over: false,
+            difficulty,
         })
     }
 
@@ -41,8 +42,8 @@ impl MainState {
         self.towers.clear();
         self.enemies.clear();
         self.projectiles.clear();
-        self.gold = 400;
-        self.health = 20;
+        self.gold = self.difficulty.initial_gold();
+        self.health = self.difficulty.initial_health();
         self.wave = 0;
         self.wave_spawn_timer = 0.0;
         self.enemies_to_spawn = 0;
@@ -52,12 +53,36 @@ impl MainState {
     pub fn start_next_wave(&mut self) {
         if self.is_game_over { return; }
         self.wave += 1;
-        self.enemies_to_spawn = 5 + self.wave * 2;
+        let base_count = match self.difficulty {
+            Difficulty::Easy => 3,
+            Difficulty::Medium => 5,
+            Difficulty::Hard => 7,
+        };
+        self.enemies_to_spawn = base_count + self.wave * 2;
+    }
+
+    pub fn peek_next_enemy_type(&self) -> EnemyType {
+        let n = self.wave + 1;
+        if n % 5 == 0 { EnemyType::Tank }
+        else if n % 3 == 0 { EnemyType::Fast }
+        else { EnemyType::Normal }
     }
 
     pub fn spawn_enemy(&mut self) {
-        let hp = 40.0 + (self.wave as f32 * 15.0);
-        let speed = 80.0 + (self.wave as f32 * 5.0).min(100.0);
+        let mult = self.difficulty.enemy_hp_multiplier();
+        let e_type = if self.wave % 5 == 0 { EnemyType::Tank } 
+                     else if self.wave % 3 == 0 { EnemyType::Fast } 
+                     else { EnemyType::Normal };
+
+        let (hp_b, spd_b) = match e_type {
+            EnemyType::Normal => (40.0, 80.0),
+            EnemyType::Fast => (25.0, 140.0),
+            EnemyType::Tank => (120.0, 50.0),
+        };
+
+        let hp = (hp_b + (self.wave as f32 * 15.0)) * mult;
+        let speed = spd_b + (self.wave as f32 * 2.0).min(100.0);
+
         self.enemies.push(Enemy {
             x: self.map.path[0].0,
             y: self.map.path[0].1,
@@ -65,6 +90,7 @@ impl MainState {
             max_health: hp,
             path_index: 1,
             speed,
+            e_type,
         });
     }
 
@@ -103,6 +129,7 @@ impl MainState {
                         target_y: target.y,
                         damage: dmg_b * (1.0 + (tower.level as f32 - 1.0) * 0.5),
                         splash_radius: splash,
+                        source_tower_type: tower.t_type,
                     });
                     tower.cooldown = 1.0 / stats.fire_rate;
                 }
@@ -116,7 +143,8 @@ impl MainState {
                 for e in &mut self.enemies {
                     let edist = ((e.x - p.target_x).powi(2) + (e.y - p.target_y).powi(2)).sqrt();
                     if edist <= p.splash_radius || edist <= 20.0 {
-                        e.health -= p.damage;
+                        let mult = p.source_tower_type.damage_multiplier(e.e_type);
+                        e.health -= p.damage * mult;
                     }
                 }
                 false
@@ -139,94 +167,40 @@ impl MainState {
     }
 }
 
-impl event::EventHandler for MainState {
-    fn update(&mut self, ctx: &mut Context) -> GameResult {
-        let dt = ctx.time.delta().as_secs_f32();
-        if self.is_game_over { return Ok(()); }
-
-        if self.enemies_to_spawn > 0 {
-            self.wave_spawn_timer -= dt;
-            if self.wave_spawn_timer <= 0.0 {
-                self.spawn_enemy();
-                self.enemies_to_spawn -= 1;
-                self.wave_spawn_timer = 0.8;
-            }
-        } else if self.enemies.is_empty() {
-            self.start_next_wave();
-        }
-
-        self.update_entities(dt);
-
-        let m = ctx.mouse.position();
-        let screen_rect = ctx.gfx.window().inner_size();
-        self.cursor_pos = [
-            m.x * (WINDOW_WIDTH / screen_rect.width as f32),
-            m.y * (WINDOW_HEIGHT / screen_rect.height as f32)
-        ];
-        Ok(())
-    }
-
-    fn draw(&mut self, ctx: &mut Context) -> GameResult {
-        GameRenderer::draw(self, ctx)
-    }
-
-    fn key_down_event(&mut self, _ctx: &mut Context, input: ggez::input::keyboard::KeyInput, _repeat: bool) -> GameResult {
-        match input.keycode {
-            Some(ggez::input::keyboard::KeyCode::Key1) => self.selected_type = TowerType::Basic,
-            Some(ggez::input::keyboard::KeyCode::Key2) => self.selected_type = TowerType::Sniper,
-            Some(ggez::input::keyboard::KeyCode::Key3) => self.selected_type = TowerType::Splash,
-            Some(ggez::input::keyboard::KeyCode::R) => if self.is_game_over { self.restart(); },
-            _ => (),
-        }
-        Ok(())
-    }
-
-    fn mouse_button_down_event(&mut self, ctx: &mut Context, btn: MouseButton, x: f32, y: f32) -> GameResult {
-        if self.is_game_over { return Ok(()); }
-        let screen_rect = ctx.gfx.window().inner_size();
-        let lx = x * (WINDOW_WIDTH / screen_rect.width as f32);
-        let ly = y * (WINDOW_HEIGHT / screen_rect.height as f32);
-        let tx = (lx / GRID_SIZE).floor() * GRID_SIZE;
-        let ty = (ly / GRID_SIZE).floor() * GRID_SIZE;
-
-        if btn == MouseButton::Left {
-            let stats = self.selected_type.stats(1);
-            let occupied = self.towers.iter().any(|t| t.x == tx && t.y == ty);
-            if self.gold >= stats.cost && !self.map.is_on_path(tx + GRID_SIZE/2.0, ty + GRID_SIZE/2.0) && !occupied {
-                self.towers.push(Tower { x: tx, y: ty, cooldown: 0.0, t_type: self.selected_type, level: 1 });
-                self.gold -= stats.cost;
-            }
-        } else if btn == MouseButton::Right {
-            if let Some(tower) = self.towers.iter_mut().find(|t| t.x == tx && t.y == ty) {
-                if self.gold >= 150 {
-                    tower.level += 1;
-                    self.gold -= 150;
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn setup_test_state() -> MainState {
-        MainState {
-            map: GameMap::new(),
-            towers: Vec::new(),
-            enemies: Vec::new(),
-            projectiles: Vec::new(),
-            gold: 400,
-            health: 20,
-            wave: 0,
-            wave_spawn_timer: 0.0,
-            enemies_to_spawn: 0,
-            selected_type: TowerType::Basic,
-            cursor_pos: [0.0, 0.0],
-            is_game_over: false,
+        MainState::new_test(Difficulty::Medium)
+    }
+
+    impl MainState {
+        fn new_test(difficulty: Difficulty) -> Self {
+            MainState {
+                map: GameMap::new(),
+                towers: Vec::new(),
+                enemies: Vec::new(),
+                projectiles: Vec::new(),
+                gold: difficulty.initial_gold(),
+                health: difficulty.initial_health(),
+                wave: 0,
+                wave_spawn_timer: 0.0,
+                enemies_to_spawn: 0,
+                selected_type: TowerType::Basic,
+                cursor_pos: [0.0, 0.0],
+                is_game_over: false,
+                difficulty,
+            }
         }
+    }
+
+    #[test]
+    fn test_difficulty_scaling() {
+        let easy = MainState::new_test(Difficulty::Easy);
+        let hard = MainState::new_test(Difficulty::Hard);
+        assert!(easy.gold > hard.gold);
+        assert!(easy.health > hard.health);
     }
 
     #[test]
@@ -240,6 +214,7 @@ mod tests {
             max_health: 10.0,
             path_index: state.map.path.len(),
             speed: 100.0,
+            e_type: EnemyType::Normal,
         });
         
         state.update_entities(0.1);
@@ -258,6 +233,7 @@ mod tests {
             max_health: 10.0,
             path_index: 1,
             speed: 0.0,
+            e_type: EnemyType::Normal,
         });
         state.projectiles.push(Projectile {
             x: 100.0,
@@ -266,6 +242,7 @@ mod tests {
             target_y: 100.0,
             damage: 20.0,
             splash_radius: 0.0,
+            source_tower_type: TowerType::Basic,
         });
 
         state.update_entities(0.1);
@@ -283,8 +260,8 @@ mod tests {
         
         state.restart();
         
-        assert_eq!(state.health, 20);
-        assert_eq!(state.gold, 400);
+        assert_eq!(state.health, state.difficulty.initial_health());
+        assert_eq!(state.gold, state.difficulty.initial_gold());
         assert!(!state.is_game_over);
         assert!(state.towers.is_empty());
     }
