@@ -24,16 +24,12 @@ fn main() -> GameResult {
         Difficulty::Medium
     };
 
-    println!("========================================");
-    println!("GAME STARTED | DIFFICULTY: {:?}", difficulty);
-    println!("========================================");
-
     let (mut ctx, event_loop) = ContextBuilder::new("rust_td_prod", "dev")
-        .window_setup(ggez::conf::WindowSetup::default().title("Tower Defense Production"))
+        .window_setup(ggez::conf::WindowSetup::default().title("Tower Defense"))
         .window_mode(
             ggez::conf::WindowMode::default()
                 .dimensions(WINDOW_WIDTH, WINDOW_HEIGHT)
-                .resizable(false),
+                .resizable(true),
         )
         .build()?;
 

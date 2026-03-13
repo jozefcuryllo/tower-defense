@@ -11,7 +11,21 @@ pub struct GameRenderer;
 impl GameRenderer {
     pub fn draw(state: &MainState, ctx: &mut Context) -> GameResult {
         let mut canvas = Canvas::from_frame(ctx, Color::BLACK);
-        canvas.set_screen_coordinates(Rect::new(0.0, 0.0, WINDOW_WIDTH, WINDOW_HEIGHT));
+
+        let window_size = ctx.gfx.window().inner_size();
+        let scale_x = window_size.width as f32 / WINDOW_WIDTH;
+        let scale_y = window_size.height as f32 / WINDOW_HEIGHT;
+        let scale = scale_x.min(scale_y);
+
+        let offset_x = (window_size.width as f32 - (WINDOW_WIDTH * scale)) / 2.0;
+        let offset_y = (window_size.height as f32 - (WINDOW_HEIGHT * scale)) / 2.0;
+
+        canvas.set_screen_coordinates(Rect::new(
+            -offset_x / scale,
+            -offset_y / scale,
+            window_size.width as f32 / scale,
+            window_size.height as f32 / scale,
+        ));
 
         for i in 0..state.map.path.len() - 1 {
             let p1 = state.map.path[i];
@@ -224,5 +238,36 @@ impl GameRenderer {
             DrawParam::default().dest([pos[0] + 30.0, pos[1] - 10.0]),
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn test_scaling_logic_calculation() {
+        let win_w = 1600.0;
+        let win_h = 900.0;
+        let base_w = 800.0;
+        let base_h = 600.0;
+
+        let scale_x: f64 = win_w / base_w;
+        let scale_y: f64 = win_h / base_h;
+        let scale: f64 = scale_x.min(scale_y);
+
+        assert!(scale > 1.0);
+        assert_eq!(scale, 1.5);
+    }
+
+    #[test]
+    fn test_letterboxing_offsets() {
+        let win_w: f64 = 1920.0;
+        let win_h: f64 = 1080.0;
+        let base_w: f64 = 800.0;
+        let base_h: f64 = 600.0;
+
+        let scale: f64 = (win_w / base_w).min(win_h / base_h);
+        let offset_x: f64 = (win_w - (base_w * scale)) / 2.0;
+
+        assert!(offset_x > 0.0);
     }
 }
