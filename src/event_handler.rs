@@ -1,6 +1,6 @@
 use ggez::{Context, GameResult, event};
 use ggez::input::mouse::MouseButton;
-use crate::game_state::MainState;
+use crate::game_state::state::MainState;
 use crate::entities::*;
 use crate::map::*;
 use crate::renderer::GameRenderer;

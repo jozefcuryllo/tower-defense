@@ -1,16 +1,16 @@
-mod map;
-mod entities;
 mod difficulty;
-mod game_state;
+mod entities;
 mod event_handler;
+mod game_state;
+mod map;
 mod menu;
 mod renderer;
 
-use std::env;
-use ggez::{ContextBuilder, GameResult, event};
-use crate::map::{WINDOW_WIDTH, WINDOW_HEIGHT};
-use crate::game_state::MainState;
 use crate::difficulty::Difficulty;
+use crate::game_state::state::MainState;
+use crate::map::{WINDOW_HEIGHT, WINDOW_WIDTH};
+use ggez::{ContextBuilder, GameResult, event};
+use std::env;
 
 fn main() -> GameResult {
     let args: Vec<String> = env::args().collect();
