@@ -1,9 +1,19 @@
 use crate::difficulty::Difficulty;
 use crate::entities::*;
-use crate::map::*;
-use ggez::{Context, GameResult};
-use crate::game_state::wave_manager::WaveManager;
 use crate::game_state::update;
+use crate::game_state::wave_manager::WaveManager;
+use crate::map::*;
+use ggez::audio::SoundData;
+use ggez::{Context, GameResult};
+use std::collections::HashMap;
+
+#[derive(Clone, Debug)]
+pub enum GameEvent {
+    Shoot(TowerType),
+    EnemyHit,
+    EnemyDied,
+    GameOver,
+}
 
 pub struct MainState {
     pub map: GameMap,
@@ -19,6 +29,7 @@ pub struct MainState {
     pub cursor_pos: [f32; 2],
     pub is_game_over: bool,
     pub difficulty: Difficulty,
+    pub audio_cache: HashMap<String, SoundData>,
 }
 
 impl MainState {
@@ -37,6 +48,7 @@ impl MainState {
             cursor_pos: [0.0, 0.0],
             is_game_over: false,
             difficulty,
+            audio_cache: HashMap::new(),
         })
     }
 
@@ -53,25 +65,32 @@ impl MainState {
     }
 
     pub fn start_next_wave(&mut self) {
-        if self.is_game_over { return; }
+        if self.is_game_over {
+            return;
+        }
         self.wave += 1;
         self.enemies_to_spawn = WaveManager::get_enemy_count(self.wave, self.difficulty);
     }
 
     pub fn peek_next_enemy_type(&self) -> EnemyType {
         let n = self.wave + 1;
-        if n % 5 == 0 { EnemyType::Tank }
-        else if n % 3 == 0 { EnemyType::Fast }
-        else { EnemyType::Normal }
+        if n % 5 == 0 {
+            EnemyType::Tank
+        } else if n % 3 == 0 {
+            EnemyType::Fast
+        } else {
+            EnemyType::Normal
+        }
     }
 
     pub fn spawn_enemy(&mut self) {
-        let enemy = WaveManager::create_enemy(self.wave, self.difficulty, &self.map, self.enemies_to_spawn);
+        let enemy =
+            WaveManager::create_enemy(self.wave, self.difficulty, &self.map, self.enemies_to_spawn);
         self.enemies.push(enemy);
     }
 
-    pub fn update_entities(&mut self, dt: f32) {
-        update::update_all_entities(self, dt);
+    pub fn update_entities(&mut self, dt: f32) -> Vec<GameEvent> {
+        update::update_all_entities(self, dt)
     }
 }
 
@@ -96,6 +115,7 @@ mod tests {
             cursor_pos: [0.0, 0.0],
             is_game_over: false,
             difficulty: Difficulty::Medium,
+            audio_cache: HashMap::new(),
         }
     }
 
@@ -103,26 +123,54 @@ mod tests {
     fn test_sniper_still_shoots_projectile() {
         let mut state = setup_test_state();
         let pos = 100.0;
-        state.towers.push(Tower { x: pos, y: pos, cooldown: 0.0, t_type: TowerType::Sniper, level: 1 });
+        state.towers.push(Tower {
+            x: pos,
+            y: pos,
+            cooldown: 0.0,
+            t_type: TowerType::Sniper,
+            level: 1,
+        });
         state.enemies.push(Enemy {
             x: pos + 100.0,
             y: pos + 100.0,
-            health: 10000.0, max_health: 10000.0, path_index: 1, speed: 0.0, e_type: EnemyType::Normal
+            health: 10000.0,
+            max_health: 10000.0,
+            path_index: 1,
+            speed: 0.0,
+            e_type: EnemyType::Normal,
         });
 
         state.update_entities(0.1);
         assert_eq!(state.projectiles.len(), 1, "Pocisk powinien istnieć w locie");
-        
+
         state.update_entities(2.0);
-        assert_eq!(state.projectiles.len(), 0, "Pocisk powinien zniknąć po trafieniu");
+        assert_eq!(
+            state.projectiles.len(),
+            0,
+            "Pocisk powinien zniknąć po trafieniu"
+        );
         assert!(state.enemies[0].health < 10000.0);
     }
 
     #[test]
     fn test_splash_aura_logic() {
         let mut state = setup_test_state();
-        state.towers.push(Tower { x: 100.0, y: 100.0, cooldown: 0.0, t_type: TowerType::Splash, level: 1 });
-        state.enemies.push(Enemy { x: 110.0, y: 110.0, health: 100.0, max_health: 100.0, path_index: 1, speed: 0.0, e_type: EnemyType::Normal });
+        state.towers.push(Tower {
+            x: 100.0,
+            y: 100.0,
+            cooldown: 0.0,
+            t_type: TowerType::Splash,
+            level: 1,
+        });
+        state.enemies.push(Enemy {
+            x: 110.0,
+            y: 110.0,
+            health: 100.0,
+            max_health: 100.0,
+            path_index: 1,
+            speed: 0.0,
+            e_type: EnemyType::Normal,
+        });
         state.update_entities(0.1);
         assert!(state.enemies[0].health < 100.0);
     }
@@ -140,7 +188,13 @@ mod tests {
         let mut state = setup_test_state();
         state.health = 1;
         state.enemies.push(Enemy {
-            x: 2000.0, y: 2000.0, health: 100.0, max_health: 100.0, path_index: 2, speed: 0.0, e_type: EnemyType::Normal
+            x: 2000.0,
+            y: 2000.0,
+            health: 100.0,
+            max_health: 100.0,
+            path_index: 2,
+            speed: 0.0,
+            e_type: EnemyType::Normal,
         });
         state.update_entities(0.1);
         assert!(state.is_game_over);
@@ -148,15 +202,20 @@ mod tests {
 
     #[test]
     fn test_difficulty_scaling() {
-        let mut state_e = setup_test_state(); state_e.difficulty = Difficulty::Easy; state_e.restart();
-        let mut state_h = setup_test_state(); state_h.difficulty = Difficulty::Hard; state_h.restart();
+        let mut state_e = setup_test_state();
+        state_e.difficulty = Difficulty::Easy;
+        state_e.restart();
+        let mut state_h = setup_test_state();
+        state_h.difficulty = Difficulty::Hard;
+        state_h.restart();
         assert!(state_e.gold > state_h.gold);
     }
 
     #[test]
     fn test_mixed_wave_logic() {
         let mut state = setup_test_state();
-        state.wave = 15; state.enemies_to_spawn = 7;
+        state.wave = 15;
+        state.enemies_to_spawn = 7;
         state.spawn_enemy();
         assert_eq!(state.enemies[0].e_type, EnemyType::Tank);
     }
@@ -172,9 +231,31 @@ mod tests {
     #[test]
     fn test_splash_damage_area() {
         let mut state = setup_test_state();
-        state.towers.push(Tower { x: 100.0, y: 100.0, cooldown: 0.0, t_type: TowerType::Splash, level: 1 });
-        state.enemies.push(Enemy { x: 105.0, y: 105.0, health: 100.0, max_health: 100.0, path_index: 1, speed: 0.0, e_type: EnemyType::Normal });
-        state.enemies.push(Enemy { x: 115.0, y: 115.0, health: 100.0, max_health: 100.0, path_index: 1, speed: 0.0, e_type: EnemyType::Normal });
+        state.towers.push(Tower {
+            x: 100.0,
+            y: 100.0,
+            cooldown: 0.0,
+            t_type: TowerType::Splash,
+            level: 1,
+        });
+        state.enemies.push(Enemy {
+            x: 105.0,
+            y: 105.0,
+            health: 100.0,
+            max_health: 100.0,
+            path_index: 1,
+            speed: 0.0,
+            e_type: EnemyType::Normal,
+        });
+        state.enemies.push(Enemy {
+            x: 115.0,
+            y: 115.0,
+            health: 100.0,
+            max_health: 100.0,
+            path_index: 1,
+            speed: 0.0,
+            e_type: EnemyType::Normal,
+        });
         state.update_entities(0.1);
         assert!(state.enemies[0].health < 100.0);
         assert!(state.enemies[1].health < 100.0);

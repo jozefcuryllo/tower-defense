@@ -1,10 +1,11 @@
 use crate::entities::*;
-use crate::game_state::state::MainState;
+use crate::game_state::state::{GameEvent, MainState};
 use crate::map::GRID_SIZE;
 
-pub fn update_all_entities(state: &mut MainState, dt: f32) {
+pub fn update_all_entities(state: &mut MainState, dt: f32) -> Vec<GameEvent> {
+    let mut events = Vec::new();
     if state.is_game_over {
-        return;
+        return events;
     }
 
     for tower in &mut state.towers {
@@ -27,6 +28,7 @@ pub fn update_all_entities(state: &mut MainState, dt: f32) {
                 }
                 if hit {
                     tower.cooldown = 1.0 / stats.fire_rate;
+                    events.push(GameEvent::Shoot(TowerType::Splash));
                 }
             } else {
                 let mut target_data = None;
@@ -53,6 +55,7 @@ pub fn update_all_entities(state: &mut MainState, dt: f32) {
                         source_tower_type: tower.t_type,
                     });
                     tower.cooldown = 1.0 / stats.fire_rate;
+                    events.push(GameEvent::Shoot(tower.t_type));
                 }
             }
         }
@@ -71,6 +74,7 @@ pub fn update_all_entities(state: &mut MainState, dt: f32) {
                 .find(|e| ((e.x - p.target_x).powi(2) + (e.y - p.target_y).powi(2)).sqrt() < 50.0)
             {
                 e.health -= p.damage * p.source_tower_type.damage_multiplier(e.e_type);
+                events.push(GameEvent::EnemyHit);
             }
             false
         } else {
@@ -86,7 +90,6 @@ pub fn update_all_entities(state: &mut MainState, dt: f32) {
             let dx = target.0 - enemy.x;
             let dy = target.1 - enemy.y;
             let dist = (dx.powi(2) + dy.powi(2)).sqrt();
-            
             if dist < enemy.speed * dt {
                 enemy.path_index += 1;
             } else if dist > 0.0 {
@@ -104,13 +107,16 @@ pub fn update_all_entities(state: &mut MainState, dt: f32) {
         let is_dead = e.health <= 0.0;
         if is_dead && !is_at_end {
             state.gold += 15;
+            events.push(GameEvent::EnemyDied);
         }
         !is_at_end && !is_dead
     });
 
-    if state.health == 0 {
+    if state.health == 0 && !state.is_game_over {
         state.is_game_over = true;
+        events.push(GameEvent::GameOver);
     }
+    events
 }
 
 #[cfg(test)]
@@ -118,6 +124,7 @@ mod tests {
     use super::*;
     use crate::difficulty::Difficulty;
     use crate::map::GameMap;
+    use std::collections::HashMap;
 
     fn setup_test_state() -> MainState {
         let mut map = GameMap::new();
@@ -137,6 +144,7 @@ mod tests {
             cursor_pos: [0.0, 0.0],
             is_game_over: false,
             difficulty: Difficulty::Medium,
+            audio_cache: HashMap::new(),
         }
     }
 
@@ -179,8 +187,22 @@ mod tests {
     #[test]
     fn test_splash_aura_logic() {
         let mut state = setup_test_state();
-        state.towers.push(Tower { x: 100.0, y: 100.0, cooldown: 0.0, t_type: TowerType::Splash, level: 1 });
-        state.enemies.push(Enemy { x: 100.0, y: 100.0, health: 100.0, max_health: 100.0, path_index: 1, speed: 0.0, e_type: EnemyType::Normal });
+        state.towers.push(Tower {
+            x: 100.0,
+            y: 100.0,
+            cooldown: 0.0,
+            t_type: TowerType::Splash,
+            level: 1,
+        });
+        state.enemies.push(Enemy {
+            x: 100.0,
+            y: 100.0,
+            health: 100.0,
+            max_health: 100.0,
+            path_index: 1,
+            speed: 0.0,
+            e_type: EnemyType::Normal,
+        });
         update_all_entities(&mut state, 0.1);
         assert!(state.enemies[0].health < 100.0);
     }
@@ -188,7 +210,15 @@ mod tests {
     #[test]
     fn test_enemy_retention_logic() {
         let mut state = setup_test_state();
-        state.enemies.push(Enemy { x: 100.0, y: 100.0, health: 100.0, max_health: 100.0, path_index: 1, speed: 0.0, e_type: EnemyType::Normal });
+        state.enemies.push(Enemy {
+            x: 100.0,
+            y: 100.0,
+            health: 100.0,
+            max_health: 100.0,
+            path_index: 1,
+            speed: 0.0,
+            e_type: EnemyType::Normal,
+        });
         update_all_entities(&mut state, 0.1);
         assert_eq!(state.enemies.len(), 1);
     }
@@ -196,7 +226,13 @@ mod tests {
     #[test]
     fn test_tower_cooldown_subtraction() {
         let mut state = setup_test_state();
-        state.towers.push(Tower { x: 0.0, y: 0.0, cooldown: 1.0, t_type: TowerType::Basic, level: 1 });
+        state.towers.push(Tower {
+            x: 0.0,
+            y: 0.0,
+            cooldown: 1.0,
+            t_type: TowerType::Basic,
+            level: 1,
+        });
         update_all_entities(&mut state, 0.1);
         assert!(state.towers[0].cooldown < 1.0);
     }
@@ -204,7 +240,14 @@ mod tests {
     #[test]
     fn test_projectile_movement_to_target() {
         let mut state = setup_test_state();
-        state.projectiles.push(Projectile { x: 0.0, y: 0.0, target_x: 100.0, target_y: 100.0, damage: 10.0, source_tower_type: TowerType::Basic });
+        state.projectiles.push(Projectile {
+            x: 0.0,
+            y: 0.0,
+            target_x: 100.0,
+            target_y: 100.0,
+            damage: 10.0,
+            source_tower_type: TowerType::Basic,
+        });
         update_all_entities(&mut state, 0.1);
         assert!(state.projectiles[0].x > 0.0);
     }
